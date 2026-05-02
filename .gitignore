@@ -1,0 +1,49 @@
+# Binaries
+api/bin/
+*.exe
+
+# Go
+*.test
+*.out
+coverage.out
+vendor/
+
+# Node / Next.js
+web/node_modules/
+web/.next/
+web/out/
+web/.env.local
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+flink/.venv/
+flink/venv/
+*.egg-info/
+dist/
+
+# Docker
+.docker/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Env files
+.env
+.env.*
+!.env.example
+
+# Flink checkpoints (local)
+/tmp/flink-checkpoints/
+
+# Postmortem exports
+postmortem*.md

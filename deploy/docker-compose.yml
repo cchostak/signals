@@ -1,0 +1,229 @@
+name: signalroom
+
+# ─── Networks & Volumes ──────────────────────────────────────────────────────────
+networks:
+  signalroom:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  etcd_data:
+  kafka_data:
+  zookeeper_data:
+  zookeeper_log:
+
+# ─── Services ────────────────────────────────────────────────────────────────────
+services:
+
+  # ── PostgreSQL ─────────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: signalroom-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: signalroom
+      POSTGRES_PASSWORD: signalroom
+      POSTGRES_DB: signalroom
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U signalroom"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - signalroom
+
+  # ── Zookeeper (Kafka dependency) ───────────────────────────────────────────────
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.6.1
+    container_name: signalroom-zookeeper
+    restart: unless-stopped
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+    volumes:
+      - zookeeper_data:/var/lib/zookeeper/data
+      - zookeeper_log:/var/lib/zookeeper/log
+    healthcheck:
+      test: ["CMD-SHELL", "echo ruok | nc -w 2 localhost 2181"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - signalroom
+
+  # ── Kafka ──────────────────────────────────────────────────────────────────────
+  kafka:
+    image: confluentinc/cp-kafka:7.6.1
+    container_name: signalroom-kafka
+    restart: unless-stopped
+    depends_on:
+      zookeeper:
+        condition: service_healthy
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_LOG_RETENTION_HOURS: 168
+      KAFKA_LOG_SEGMENT_BYTES: 1073741824
+    ports:
+      - "9092:9092"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-broker-api-versions --bootstrap-server localhost:9092"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+    networks:
+      - signalroom
+
+  # ── Kafka UI ───────────────────────────────────────────────────────────────────
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: signalroom-kafka-ui
+    restart: unless-stopped
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      KAFKA_CLUSTERS_0_NAME: signalroom-local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
+      KAFKA_CLUSTERS_0_ZOOKEEPER: zookeeper:2181
+      SERVER_PORT: 8080
+    ports:
+      - "8080:8080"
+    networks:
+      - signalroom
+
+  # ── etcd ───────────────────────────────────────────────────────────────────────
+  etcd:
+    image: quay.io/coreos/etcd:v3.5.12
+    container_name: signalroom-etcd
+    restart: unless-stopped
+    command:
+      - /usr/local/bin/etcd
+      - --name=signalroom-etcd
+      - --data-dir=/etcd-data
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://etcd:2379
+      - --listen-peer-urls=http://0.0.0.0:2380
+      - --initial-advertise-peer-urls=http://etcd:2380
+      - --initial-cluster=signalroom-etcd=http://etcd:2380
+      - --initial-cluster-token=etcd-cluster-1
+      - --initial-cluster-state=new
+    ports:
+      - "2379:2379"
+      - "2380:2380"
+    volumes:
+      - etcd_data:/etcd-data
+    healthcheck:
+      test: ["CMD", "etcdctl", "endpoint", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - signalroom
+
+  # ── Flink Job Manager ──────────────────────────────────────────────────────────
+  flink-jobmanager:
+    image: flink:1.19-scala_2.12
+    container_name: signalroom-flink-jm
+    restart: unless-stopped
+    command: jobmanager
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: flink-jobmanager
+        rest.bind-port: 8081
+        state.backend: rocksdb
+        state.checkpoints.dir: file:///tmp/flink-checkpoints
+        execution.checkpointing.interval: 30000
+    ports:
+      - "8081:8081"
+    networks:
+      - signalroom
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8081/overview"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  # ── Flink Task Manager ─────────────────────────────────────────────────────────
+  flink-taskmanager:
+    image: flink:1.19-scala_2.12
+    container_name: signalroom-flink-tm
+    restart: unless-stopped
+    command: taskmanager
+    depends_on:
+      flink-jobmanager:
+        condition: service_healthy
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: flink-jobmanager
+        taskmanager.numberOfTaskSlots: 4
+        taskmanager.memory.process.size: 1728m
+    networks:
+      - signalroom
+
+  # ── Go Gin API ─────────────────────────────────────────────────────────────────
+  api:
+    build:
+      context: ../api
+      dockerfile: Dockerfile
+    container_name: signalroom-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      etcd:
+        condition: service_healthy
+    environment:
+      # Server
+      SERVER_PORT: "8088"
+      SERVER_ENV: "development"
+      # PostgreSQL
+      DATABASE_URL: "postgres://signalroom:signalroom@postgres:5432/signalroom?sslmode=disable"
+      # Kafka
+      KAFKA_BROKERS: "kafka:29092"
+      # etcd
+      ETCD_ENDPOINTS: "etcd:2379"
+      # JWT (change in production!)
+      JWT_SECRET: "dev-secret-change-me"
+      # CORS
+      CORS_ORIGINS: "http://localhost:3000"
+    ports:
+      - "8088:8088"
+    volumes:
+      # Hot-reload in dev: mount source (remove in production)
+      - ../api:/app
+    networks:
+      - signalroom
+
+  # ── Next.js Web ────────────────────────────────────────────────────────────────
+  web:
+    build:
+      context: ../web
+      dockerfile: Dockerfile
+    container_name: signalroom-web
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      NEXT_PUBLIC_API_URL: "http://localhost:8088"
+      NEXT_PUBLIC_WS_URL: "ws://localhost:8088"
+    ports:
+      - "3000:3000"
+    networks:
+      - signalroom

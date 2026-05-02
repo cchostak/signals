@@ -1,0 +1,133 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  # ── Go API ──────────────────────────────────────────────────────────────────
+  api:
+    name: Go API
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: signalroom
+          POSTGRES_PASSWORD: signalroom
+          POSTGRES_DB: signalroom_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+          cache: true
+
+      - name: Install librdkafka (required for CGO kafka)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y librdkafka-dev
+
+      - name: Lint
+        uses: golangci/golangci-lint-action@v6
+        with:
+          working-directory: api
+          version: latest
+          args: --timeout=5m
+
+      - name: Test
+        working-directory: api
+        env:
+          DATABASE_URL: postgres://signalroom:signalroom@localhost:5432/signalroom_test?sslmode=disable
+          KAFKA_BROKERS: "" # mocked in tests
+          ETCD_ENDPOINTS: "" # mocked in tests
+        run: go test ./... -v -race -count=1 -coverprofile=coverage.out
+
+      - name: Upload coverage
+        uses: codecov/codecov-action@v4
+        with:
+          files: api/coverage.out
+          flags: api
+
+      - name: Build binary
+        working-directory: api
+        run: CGO_ENABLED=1 go build -o /dev/null ./cmd/server
+
+  # ── Flink Python Jobs ────────────────────────────────────────────────────────
+  flink:
+    name: Flink Jobs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        working-directory: flink
+        run: pip install pytest ruff psycopg2-binary apache-flink==1.19.0
+
+      - name: Lint
+        working-directory: flink
+        run: ruff check jobs/
+
+      - name: Test alert correlator
+        working-directory: flink
+        run: pytest jobs/alert_correlator/test_job.py -v
+
+      - name: Test metrics sink
+        working-directory: flink
+        run: pytest jobs/metrics_sink/test_job.py -v
+
+  # ── Next.js Frontend ─────────────────────────────────────────────────────────
+  web:
+    name: Next.js Web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install dependencies
+        working-directory: web
+        run: npm ci
+
+      - name: Lint
+        working-directory: web
+        run: npm run lint
+
+      - name: Build
+        working-directory: web
+        env:
+          NEXT_PUBLIC_API_URL: http://localhost:8088
+          NEXT_PUBLIC_WS_URL: ws://localhost:8088
+        run: npm run build
+
+  # ── Docker Compose validation ─────────────────────────────────────────────────
+  compose:
+    name: Docker Compose Syntax
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate docker-compose.yml
+        run: docker compose -f deploy/docker-compose.yml config --quiet

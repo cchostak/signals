@@ -18,7 +18,9 @@ import (
 	etcdclient "github.com/signalroom/api/internal/etcd"
 	"github.com/signalroom/api/internal/handlers"
 	"github.com/signalroom/api/internal/kafka"
+	"github.com/signalroom/api/internal/notifications"
 	"github.com/signalroom/api/internal/services"
+	"github.com/signalroom/api/internal/ai"
 )
 
 func main() {
@@ -54,10 +56,25 @@ func main() {
 	}
 	defer etcd.Close()
 
+	// ── Notifier ──────────────────────────────────────────────────────────────
+	var notifiers []notifications.Notifier
+	if cfg.SlackWebhookURL != "" {
+		notifiers = append(notifiers, notifications.NewSlackNotifier(cfg.SlackWebhookURL))
+	}
+	if cfg.DiscordWebhookURL != "" {
+		notifiers = append(notifiers, notifications.NewDiscordNotifier(cfg.DiscordWebhookURL))
+	}
+	notifier := notifications.NewMultiNotifier(notifiers...)
+
+	// ── AI Provider ──────────────────────────────────────────────────────────
+	aiProvider := &ai.MockProvider{}
+
 	// ── Services ──────────────────────────────────────────────────────────────
-	incidentSvc := services.NewIncidentService(pool, producer, etcd, log)
+	queries := db.NewQueries(pool)
+	incidentSvc := services.NewIncidentService(queries, producer, etcd, notifier, aiProvider, log)
 	webhookSvc := services.NewWebhookService(producer, log)
 	metricsSvc := services.NewMetricsService(pool)
+	onCallSvc := services.NewOnCallService(queries, log)
 
 	// ── Gin ───────────────────────────────────────────────────────────────────
 	if cfg.Env == "production" {
@@ -78,7 +95,7 @@ func main() {
 	}))
 
 	// Register all routes
-	handlers.Register(r, incidentSvc, webhookSvc, metricsSvc, etcd, log)
+	handlers.Register(r, incidentSvc, webhookSvc, metricsSvc, onCallSvc, etcd, log)
 
 	// ── HTTP Server ───────────────────────────────────────────────────────────
 	srv := &http.Server{

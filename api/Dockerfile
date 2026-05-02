@@ -1,5 +1,5 @@
 # ── Build stage ───────────────────────────────────────────────────────────────
-FROM golang:1.22-alpine AS builder
+FROM golang:1.22-alpine3.20 AS builder
 
 RUN apk add --no-cache git ca-certificates gcc musl-dev librdkafka-dev
 
@@ -12,8 +12,8 @@ RUN go mod tidy
 RUN CGO_ENABLED=1 GOOS=linux go build -tags dynamic -ldflags="-s -w" -o signalroom-api ./cmd/server
 
 # ── Runtime stage ─────────────────────────────────────────────────────────────
-FROM alpine:3.19
-RUN apk add --no-cache ca-certificates tzdata
+FROM alpine:3.20
+RUN apk add --no-cache ca-certificates tzdata librdkafka
 
 WORKDIR /app
 COPY --from=builder /app/signalroom-api .

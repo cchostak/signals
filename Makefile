@@ -11,6 +11,9 @@ help:
 	@echo "  $(BOLD)SignalRoom$(RESET) — development targets"
 	@echo ""
 	@echo "  $(CYAN)make up$(RESET)          Bring up the full local stack (Docker Compose)"
+	@echo "  $(CYAN)make up-core$(RESET)     Bring up only core infra (Postgres, Kafka, etcd)"
+	@echo "  $(CYAN)make up-app$(RESET)      Bring up the API and Web frontend"
+	@echo "  $(CYAN)make up-analytics$(RESET) Bring up Flink and Kafka UI"
 	@echo "  $(CYAN)make down$(RESET)        Tear down all services"
 	@echo "  $(CYAN)make restart$(RESET)     Restart all services"
 	@echo "  $(CYAN)make logs$(RESET)        Tail logs from all services"
@@ -24,19 +27,48 @@ help:
 	@echo "  $(CYAN)make clean$(RESET)       Remove containers, volumes, and build artifacts"
 	@echo "  $(CYAN)make migrate$(RESET)     Run DB migrations (requires running postgres)"
 	@echo "  $(CYAN)make postmortem$(RESET)  Export latest incident postmortem to ./postmortem.md"
+	@echo "  $(CYAN)make k8s-install$(RESET)  Install k3s locally"
+	@echo "  $(CYAN)make k8s-start$(RESET)    Start k3s service"
+	@echo "  $(CYAN)make k8s-stop$(RESET)     Stop k3s service"
+	@echo "  $(CYAN)make k8s-status$(RESET)   Check k3s status"
+	@echo "  $(CYAN)make k8s-load$(RESET)     Load local images into k3s"
+	@echo "  $(CYAN)make k8s-apply$(RESET)    Deploy SignalRoom to k3s"
+	@echo "  $(CYAN)make k8s-delete$(RESET)   Remove SignalRoom from k3s"
 	@echo ""
 
 # ─── Docker Compose ─────────────────────────────────────────────────────────────
 COMPOSE_FILE := deploy/docker-compose.yml
 
 up:
-	@echo "$(CYAN)▶ Starting SignalRoom local stack...$(RESET)"
-	docker compose -f $(COMPOSE_FILE) up -d --build
+	@echo "$(CYAN)▶ Starting full SignalRoom stack...$(RESET)"
+	docker compose -f $(COMPOSE_FILE) --profile all up -d --build
+	@$(MAKE) services-list
+
+up-core:
+	@echo "$(CYAN)▶ Starting core infrastructure...$(RESET)"
+	docker compose -f $(COMPOSE_FILE) --profile core up -d
+	@echo "  PostgreSQL  → localhost:5432"
+	@echo "  etcd        → localhost:2379"
+	@echo "  Kafka       → localhost:9092"
+
+up-app:
+	@echo "$(CYAN)▶ Starting SignalRoom application...$(RESET)"
+	docker compose -f $(COMPOSE_FILE) --profile app up -d --build
+	@echo "  API         → http://localhost:8088"
+	@echo "  Web         → http://localhost:3000"
+
+up-analytics:
+	@echo "$(CYAN)▶ Starting analytics stack...$(RESET)"
+	docker compose -f $(COMPOSE_FILE) --profile analytics up -d
+	@echo "  Kafka UI    → http://localhost:9001"
+	@echo "  Flink UI    → http://localhost:8081"
+
+services-list:
 	@echo ""
 	@echo "  $(BOLD)Services:$(RESET)"
 	@echo "  API         → http://localhost:8088"
 	@echo "  Web         → http://localhost:3000"
-	@echo "  Kafka UI    → http://localhost:8080"
+	@echo "  Kafka UI    → http://localhost:9001"
 	@echo "  Flink UI    → http://localhost:8081"
 	@echo "  etcd        → localhost:2379"
 	@echo "  PostgreSQL  → localhost:5432"
@@ -119,6 +151,38 @@ seed:
 postmortem:
 	@echo "$(CYAN)▶ Exporting latest incident postmortem...$(RESET)"
 	bash scripts/postmortem_export.sh
+
+# ─── Kubernetes ──────────────────────────────────────────────────────────────────
+k8s-install:
+	@echo "$(CYAN)▶ Installing k3s...$(RESET)"
+	bash scripts/install_k3s.sh
+
+k8s-start:
+	@echo "$(CYAN)▶ Starting k3s service...$(RESET)"
+	sudo systemctl start k3s
+
+k8s-stop:
+	@echo "$(CYAN)▶ Stopping k3s service...$(RESET)"
+	sudo systemctl stop k3s
+
+k8s-status:
+	@sudo systemctl status k3s --no-pager
+
+k8s-load:
+	@echo "$(CYAN)▶ Loading images into k3s (this may take a minute)...$(RESET)"
+	docker save signalroom-api:latest | sudo k3s ctr images import -
+	docker save signalroom-web:latest | sudo k3s ctr images import -
+
+k8s-apply:
+	@echo "$(CYAN)▶ Deploying to Kubernetes...$(RESET)"
+	kubectl apply -f deploy/k8s/namespace.yaml
+	kubectl apply -f deploy/k8s/configmap.yaml
+	kubectl apply -f deploy/k8s/secret.yaml
+	kubectl apply -f deploy/k8s/
+
+k8s-delete:
+	@echo "$(CYAN)▶ Removing from Kubernetes...$(RESET)"
+	kubectl delete -f deploy/k8s/namespace.yaml
 
 # ─── Cleanup ─────────────────────────────────────────────────────────────────────
 clean:

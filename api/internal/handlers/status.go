@@ -12,7 +12,7 @@ import (
 
 // StatusHandler serves the public status page data.
 type StatusHandler struct {
-	svc *services.IncidentService
+	svc services.IncidentService
 	log *zap.Logger
 }
 

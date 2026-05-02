@@ -87,7 +87,7 @@ function StatCards({ stats }: { stats: DashboardStats | null }) {
     <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr) repeat(3, 1fr)", gap: 16, marginBottom: 28 }}>
       <div className="stat-card" style={{ gridColumn: "span 1" }}>
         <div className="stat-card__label">Active</div>
-        <div className="stat-card__value" style={{ color: (s?.open_count ?? 0) > 0 ? "var(--severity-critical)" : "var(--text-primary)" }}>
+        <div className="stat-card__value" data-testid="stat-active" style={{ color: (s?.open_count ?? 0) > 0 ? "var(--severity-critical)" : "var(--text-primary)" }}>
           {s?.open_count ?? "—"}
         </div>
         <div className="stat-card__sub">Open incidents</div>
@@ -137,6 +137,7 @@ function IncidentCard({ incident }: { incident: Incident }) {
     <Link href={`/incidents/${incident.id}`} id={`incident-${incident.id}`}>
       <div
         className="card fade-in"
+        data-testid={`incident-card-${incident.id}`}
         style={{
           cursor: "pointer",
           borderLeft: `3px solid var(--severity-${incident.severity})`,

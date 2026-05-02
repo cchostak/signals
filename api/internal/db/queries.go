@@ -40,7 +40,7 @@ func (q *Queries) CreateIncident(ctx context.Context, inc *models.Incident) erro
 func (q *Queries) GetIncident(ctx context.Context, id uuid.UUID) (*models.Incident, error) {
 	const sql = `
 		SELECT id, title, severity, status, service_name, slug,
-		       created_at, updated_at, resolved_at
+		       created_at, updated_at, resolved_at, summary, ai_generated_at
 		FROM incidents WHERE id = $1
 	`
 	row := q.pool.QueryRow(ctx, sql, id)
@@ -50,7 +50,7 @@ func (q *Queries) GetIncident(ctx context.Context, id uuid.UUID) (*models.Incide
 func (q *Queries) GetIncidentBySlug(ctx context.Context, slug string) (*models.Incident, error) {
 	const sql = `
 		SELECT id, title, severity, status, service_name, slug,
-		       created_at, updated_at, resolved_at
+		       created_at, updated_at, resolved_at, summary, ai_generated_at
 		FROM incidents WHERE slug = $1
 	`
 	row := q.pool.QueryRow(ctx, sql, slug)
@@ -84,7 +84,7 @@ func (q *Queries) ListIncidents(ctx context.Context, f models.ListIncidentsFilte
 	}
 
 	sql := fmt.Sprintf(`
-		SELECT id, title, severity, status, service_name, slug, created_at, updated_at, resolved_at
+		SELECT id, title, severity, status, service_name, slug, created_at, updated_at, resolved_at, summary, ai_generated_at
 		FROM incidents
 		WHERE %s
 		ORDER BY created_at DESC
@@ -137,11 +137,20 @@ func (q *Queries) UpdateIncident(ctx context.Context, id uuid.UUID, req models.U
 	args = append(args, id)
 	sql := fmt.Sprintf(`
 		UPDATE incidents SET %s WHERE id = $%d
-		RETURNING id, title, severity, status, service_name, slug, created_at, updated_at, resolved_at
+		RETURNING id, title, severity, status, service_name, slug, created_at, updated_at, resolved_at, summary, ai_generated_at
 	`, strings.Join(sets, ", "), i)
 
 	row := q.pool.QueryRow(ctx, sql, args...)
 	return scanIncident(row)
+}
+func (q *Queries) UpdateIncidentSummary(ctx context.Context, id uuid.UUID, summary string) error {
+	const sql = `
+		UPDATE incidents 
+		SET summary = $1, ai_generated_at = NOW(), updated_at = NOW() 
+		WHERE id = $2
+	`
+	_, err := q.pool.Exec(ctx, sql, summary, id)
+	return err
 }
 
 // ─── Incident Updates (timeline) ─────────────────────────────────────────────
@@ -263,6 +272,39 @@ func (q *Queries) SaveAlert(ctx context.Context, a *models.Alert) error {
 	return err
 }
 
+// ─── On-Call ──────────────────────────────────────────────────────────────────
+
+func (q *Queries) CreateOnCall(ctx context.Context, s *models.OnCallSchedule) error {
+	const sql = `
+		INSERT INTO on_call_schedules (id, service_name, user_id, user_name, user_email, start_time, end_time)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+	`
+	_, err := q.pool.Exec(ctx, sql,
+		s.ID, s.ServiceName, s.UserID, s.UserName, s.UserEmail, s.StartTime, s.EndTime,
+	)
+	return err
+}
+
+func (q *Queries) GetCurrentOnCall(ctx context.Context, serviceName string) (*models.OnCallSchedule, error) {
+	const sql = `
+		SELECT id, service_name, user_id, user_name, user_email, start_time, end_time
+		FROM on_call_schedules
+		WHERE service_name = $1 AND NOW() BETWEEN start_time AND end_time
+		ORDER BY created_at DESC
+		LIMIT 1
+	`
+	row := q.pool.QueryRow(ctx, sql, serviceName)
+	s := &models.OnCallSchedule{}
+	err := row.Scan(&s.ID, &s.ServiceName, &s.UserID, &s.UserName, &s.UserEmail, &s.StartTime, &s.EndTime)
+	if err != nil {
+		if err == pgx.ErrNoRows {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return s, nil
+}
+
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 type scannable interface {
@@ -274,6 +316,7 @@ func scanIncident(row scannable) (*models.Incident, error) {
 	err := row.Scan(
 		&inc.ID, &inc.Title, &inc.Severity, &inc.Status,
 		&inc.ServiceName, &inc.Slug, &inc.CreatedAt, &inc.UpdatedAt, &inc.ResolvedAt,
+		&inc.Summary, &inc.AIGeneratedAt,
 	)
 	if err != nil {
 		if err == pgx.ErrNoRows {

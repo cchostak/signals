@@ -111,6 +111,6 @@ else
 fi
 echo ""
 
-echo -e "${CYAN}Done! Check Kafka UI → http://localhost:8080 to see events.${RESET}"
+echo -e "${CYAN}Done! Check Kafka UI → http://localhost:9001 to see events.${RESET}"
 echo -e "       Flink UI  → http://localhost:8081"
 echo ""

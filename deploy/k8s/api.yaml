@@ -1,0 +1,57 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  namespace: signalroom
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: api
+  template:
+    metadata:
+      labels:
+        app: api
+    spec:
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        fsGroup: 1000
+      containers:
+      - name: api
+        image: signalroom-api:latest
+        imagePullPolicy: IfNotPresent
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+          readOnlyRootFilesystem: false # Need to write logs/temp if any
+        ports:
+        - containerPort: 8088
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 300m
+            memory: 256Mi
+        envFrom:
+        - configMapRef:
+            name: signalroom-config
+        - secretRef:
+            name: signalroom-secrets
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+  namespace: signalroom
+spec:
+  selector:
+    app: api
+  ports:
+  - port: 8088
+    targetPort: 8088
+    nodePort: 32088
+  type: NodePort

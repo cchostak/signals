@@ -15,12 +15,12 @@ import (
 // WebhookService normalizes inbound alert payloads from external sources
 // into a canonical Alert and publishes it to Kafka.
 type WebhookService struct {
-	producer *kafka.Producer
-	log      *zap.Logger
+	messenger Messenger
+	log       *zap.Logger
 }
 
-func NewWebhookService(producer *kafka.Producer, log *zap.Logger) *WebhookService {
-	return &WebhookService{producer: producer, log: log}
+func NewWebhookService(messenger Messenger, log *zap.Logger) *WebhookService {
+	return &WebhookService{messenger: messenger, log: log}
 }
 
 // ─── Prometheus / Alertmanager ────────────────────────────────────────────────
@@ -150,7 +150,7 @@ func (s *WebhookService) IngestGitHub(raw json.RawMessage) (*models.Alert, error
 		fmt.Sprintf("Deploy to %s (%s)", payload.Deployment.Environment, payload.Deployment.Ref), raw)
 
 	// GitHub deploys go to a separate topic
-	if err := s.producer.Publish(kafka.TopicDeployDetected, alert.Service, "webhook", alert); err != nil {
+	if err := s.messenger.Publish(kafka.TopicDeployDetected, alert.Service, "webhook", alert); err != nil {
 		s.log.Warn("kafka publish failed", zap.Error(err))
 	}
 	return alert, nil
@@ -172,7 +172,7 @@ func (s *WebhookService) buildAlert(source models.AlertSource, service string, s
 }
 
 func (s *WebhookService) publish(alert *models.Alert) {
-	if err := s.producer.Publish(kafka.TopicAlertReceived, alert.Service, "webhook", alert); err != nil {
+	if err := s.messenger.Publish(kafka.TopicAlertReceived, alert.Service, "webhook", alert); err != nil {
 		s.log.Warn("kafka publish failed", zap.Error(err), zap.String("service", alert.Service))
 	}
 }

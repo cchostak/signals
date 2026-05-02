@@ -88,6 +88,8 @@ type Incident struct {
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
 	ResolvedAt  *time.Time `json:"resolved_at,omitempty"`
+	Summary     *string    `json:"summary,omitempty"`
+	AIGeneratedAt *time.Time `json:"ai_generated_at,omitempty"`
 
 	// Relations — populated on full reads
 	Responders []Responder      `json:"responders,omitempty"`
@@ -116,6 +118,17 @@ type Responder struct {
 	Email      string    `json:"email"`
 	Role       string    `json:"role"` // "lead" | "support"
 	JoinedAt   time.Time `json:"joined_at"`
+}
+
+// OnCallSchedule represents a shift for a responder.
+type OnCallSchedule struct {
+	ID          uuid.UUID `json:"id"`
+	ServiceName string    `json:"service_name"`
+	UserID      uuid.UUID `json:"user_id"`
+	UserName    string    `json:"user_name"`
+	UserEmail   string    `json:"user_email"`
+	StartTime   time.Time `json:"start_time"`
+	EndTime     time.Time `json:"end_time"`
 }
 
 // Alert is the normalized form of any inbound webhook payload.
@@ -174,6 +187,16 @@ type AddResponderRequest struct {
 	Name   string    `json:"name"    binding:"required"`
 	Email  string    `json:"email"   binding:"required,email"`
 	Role   string    `json:"role"`
+}
+
+// CreateOnCallRequest is the body for POST /api/v1/on-call.
+type CreateOnCallRequest struct {
+	ServiceName string    `json:"service_name" binding:"required"`
+	UserID      uuid.UUID `json:"user_id"      binding:"required"`
+	UserName    string    `json:"user_name"    binding:"required"`
+	UserEmail   string    `json:"user_email"   binding:"required,email"`
+	StartTime   time.Time `json:"start_time"   binding:"required"`
+	EndTime     time.Time `json:"end_time"     binding:"required"`
 }
 
 // ListIncidentsFilter holds query parameters for GET /api/v1/incidents.

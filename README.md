@@ -159,15 +159,15 @@ See [`docs/architecture.md`](./docs/architecture.md) for a deeper dive.
 ## Roadmap
 
 - [x] Monorepo scaffold + Docker Compose
-- [ ] Go API: incidents CRUD + PostgreSQL
-- [ ] Webhook ingestion + Kafka publishing
-- [ ] etcd live state + SSE/WebSocket room
-- [ ] Flink alert correlator
-- [ ] Next.js frontend: dashboard + incident room
-- [ ] Public status page + postmortem export
-- [ ] Slack/Discord bot integration
-- [ ] AI-assisted incident summary
-- [ ] On-call schedule lite
+- [x] Go API: incidents CRUD + PostgreSQL
+- [x] Webhook ingestion + Kafka publishing
+- [x] etcd live state + SSE/WebSocket room
+- [x] Flink alert correlator
+- [x] Next.js frontend: dashboard + incident room
+- [x] Public status page + postmortem export
+- [x] Slack/Discord bot integration
+- [x] AI-assisted incident summary
+- [x] On-call schedule lite
 
 ---
 

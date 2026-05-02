@@ -13,7 +13,9 @@ type Config struct {
 	KafkaBrokers  []string
 	EtcdEndpoints []string
 	JWTSecret     string
-	CORSOrigins   []string
+	CORSOrigins       []string
+	SlackWebhookURL   string
+	DiscordWebhookURL string
 }
 
 func loadConfig() Config {
@@ -24,7 +26,9 @@ func loadConfig() Config {
 		KafkaBrokers:  strings.Split(getEnv("KAFKA_BROKERS", "localhost:9092"), ","),
 		EtcdEndpoints: strings.Split(getEnv("ETCD_ENDPOINTS", "localhost:2379"), ","),
 		JWTSecret:     getEnv("JWT_SECRET", "dev-secret-change-me"),
-		CORSOrigins:   strings.Split(getEnv("CORS_ORIGINS", "http://localhost:3000"), ","),
+		CORSOrigins:       strings.Split(getEnv("CORS_ORIGINS", "http://localhost:3000"), ","),
+		SlackWebhookURL:   getEnv("SLACK_WEBHOOK_URL", ""),
+		DiscordWebhookURL: getEnv("DISCORD_WEBHOOK_URL", ""),
 	}
 }
 

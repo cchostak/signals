@@ -13,9 +13,10 @@ import (
 // Register mounts all SignalRoom routes onto the given Gin engine.
 func Register(
 	r *gin.Engine,
-	incSvc *services.IncidentService,
+	incSvc services.IncidentService,
 	webhookSvc *services.WebhookService,
 	metricsSvc *services.MetricsService,
+	onCallSvc services.OnCallService,
 	etcd *etcdclient.Client,
 	log *zap.Logger,
 ) {
@@ -44,7 +45,15 @@ func Register(
 			incidents.POST("/:id/responders", ih.AddResponder)
 			incidents.DELETE("/:id/responders/:uid", ih.RemoveResponder)
 			incidents.POST("/:id/postmortem", ih.ExportPostmortem)
+			incidents.POST("/:id/summary", ih.GenerateSummary)
 			incidents.GET("/:id/metrics", mh.IncidentMetrics)
+		}
+
+		oncall := v1.Group("/on-call")
+		{
+			och := &OnCallHandler{svc: onCallSvc, log: log}
+			oncall.POST("", och.Create)
+			oncall.GET("/:service", och.GetCurrent)
 		}
 	}
 

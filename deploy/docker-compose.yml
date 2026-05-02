@@ -20,6 +20,7 @@ services:
     image: postgres:16-alpine
     container_name: signalroom-postgres
     restart: unless-stopped
+    profiles: ["core", "app", "analytics", "all"]
     environment:
       POSTGRES_USER: signalroom
       POSTGRES_PASSWORD: signalroom
@@ -41,6 +42,7 @@ services:
     image: confluentinc/cp-zookeeper:7.6.1
     container_name: signalroom-zookeeper
     restart: unless-stopped
+    profiles: ["core", "app", "analytics", "all"]
     environment:
       ZOOKEEPER_CLIENT_PORT: 2181
       ZOOKEEPER_TICK_TIME: 2000
@@ -62,6 +64,7 @@ services:
     image: confluentinc/cp-kafka:7.6.1
     container_name: signalroom-kafka
     restart: unless-stopped
+    profiles: ["core", "app", "analytics", "all"]
     depends_on:
       zookeeper:
         condition: service_healthy
@@ -93,6 +96,7 @@ services:
     image: provectuslabs/kafka-ui:latest
     container_name: signalroom-kafka-ui
     restart: unless-stopped
+    profiles: ["analytics", "all"]
     depends_on:
       kafka:
         condition: service_healthy
@@ -102,7 +106,7 @@ services:
       KAFKA_CLUSTERS_0_ZOOKEEPER: zookeeper:2181
       SERVER_PORT: 8080
     ports:
-      - "8080:8080"
+      - "9001:8080"
     networks:
       - signalroom
 
@@ -111,6 +115,7 @@ services:
     image: quay.io/coreos/etcd:v3.5.12
     container_name: signalroom-etcd
     restart: unless-stopped
+    profiles: ["core", "app", "analytics", "all"]
     command:
       - /usr/local/bin/etcd
       - --name=signalroom-etcd
@@ -140,6 +145,7 @@ services:
     image: flink:1.19-scala_2.12
     container_name: signalroom-flink-jm
     restart: unless-stopped
+    profiles: ["analytics", "all"]
     command: jobmanager
     environment:
       FLINK_PROPERTIES: |
@@ -163,6 +169,7 @@ services:
     image: flink:1.19-scala_2.12
     container_name: signalroom-flink-tm
     restart: unless-stopped
+    profiles: ["analytics", "all"]
     command: taskmanager
     depends_on:
       flink-jobmanager:
@@ -182,6 +189,7 @@ services:
       dockerfile: Dockerfile
     container_name: signalroom-api
     restart: unless-stopped
+    profiles: ["app", "all"]
     depends_on:
       postgres:
         condition: service_healthy
@@ -205,9 +213,9 @@ services:
       CORS_ORIGINS: "http://localhost:3000"
     ports:
       - "8088:8088"
-    volumes:
-      # Hot-reload in dev: mount source (remove in production)
-      - ../api:/app
+    # volumes:
+    #   # Hot-reload in dev: mount source (remove in production)
+    #   - ../api:/app
     networks:
       - signalroom
 
@@ -218,6 +226,7 @@ services:
       dockerfile: Dockerfile
     container_name: signalroom-web
     restart: unless-stopped
+    profiles: ["app", "all"]
     depends_on:
       - api
     environment:

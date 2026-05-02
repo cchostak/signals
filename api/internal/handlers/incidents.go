@@ -19,7 +19,7 @@ import (
 
 // IncidentHandler handles all incident-related HTTP endpoints.
 type IncidentHandler struct {
-	svc  *services.IncidentService
+	svc  services.IncidentService
 	etcd *etcdclient.Client
 	log  *zap.Logger
 }
@@ -267,6 +267,24 @@ func generatePostmortem(inc *models.Incident) string {
 }
 
 // ─── SSE Helper ───────────────────────────────────────────────────────────────
+// GenerateSummary triggers AI summary generation.
+func (h *IncidentHandler) GenerateSummary(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse{Error: "invalid incident id"})
+		return
+	}
+
+	summary, err := h.svc.GenerateSummary(c.Request.Context(), id)
+	if err != nil {
+		h.log.Error("failed to generate ai summary", zap.Error(err), zap.String("id", id.String()))
+		c.JSON(http.StatusInternalServerError, models.ErrorResponse{Error: "failed to generate ai summary"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"summary": summary})
+}
+
 
 func writeSSEEvent(c *gin.Context, event string, data any) {
 	c.SSEvent(event, data)

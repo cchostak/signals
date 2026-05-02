@@ -47,3 +47,5 @@ Thumbs.db
 
 # Postmortem exports
 postmortem*.md
+
+venv
